@@ -178,6 +178,8 @@ add_library(citra_qt STATIC EXCLUDE_FROM_ALL
     two_screens/console_view.h
     two_screens/control_keys.cpp
     two_screens/control_keys.h
+    two_screens/game_art.cpp
+    two_screens/game_art.h
     two_screens/home_view.cpp
     two_screens/home_view.h
     two_screens/phone_dialog.cpp

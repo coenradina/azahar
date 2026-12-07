@@ -735,6 +735,8 @@ void ForEachVulkanCacheFile(u64 program_id, auto func) {
 void GameList::AddGamePopup(QMenu& context_menu, const QString& path, const QString& name,
                             u64 program_id, u64 extdata_id, Service::FS::MediaType media_type,
                             bool can_insert) {
+    QAction* edit_art = context_menu.addAction(tr("Edit Name and Icon..."));
+    connect(edit_art, &QAction::triggered, this, [this, path] { home_view->EditGame(path); });
     QAction* favorite = context_menu.addAction(tr("Favorite"));
     bool is_inserted =
         can_insert && UISettings::values.inserted_cartridge.GetValue() == path.toStdString();

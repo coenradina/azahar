@@ -18,34 +18,37 @@
 #include <QVBoxLayout>
 #include "citra_qt/game_list.h"
 #include "citra_qt/game_list_p.h"
+#include "citra_qt/two_screens/game_art.h"
 #include "citra_qt/two_screens/home_view.h"
 
 namespace {
-constexpr int TileSize = 112;
-constexpr int TileGap = 16;
+constexpr int TileWidth = 160;
+constexpr int ImageHeight = 140;
+constexpr int TileGap = 12;
+constexpr QSize HeroImage{180, 164};
+constexpr int LabelSize = 13;
 
-QPixmap GameIcon(const QModelIndex& index) {
-    return index.data(GameListItemPath::IconRole).value<QPixmap>();
-}
-
-QString GameTitle(const QModelIndex& index) {
-    const QString title = index.data(GameListItemPath::TitleRole).toString().simplified();
-    return title.isEmpty() ? QFileInfo(index.data(GameListItemPath::FullPathRole).toString())
-                                 .completeBaseName()
-                           : title;
-}
-
-/// Scales an icon in whole steps so its pixels stay sharp, then rounds the corners.
-QPixmap RoundedIcon(const QPixmap& icon, int size, qreal dpr) {
-    const int pixels = static_cast<int>(size * dpr);
-    QPixmap out(pixels, pixels);
+/// Draws a cover smoothly, or the game's own 48x48 icon in whole steps so it stays sharp.
+QPixmap GameImage(const QPixmap& cover, const QPixmap& icon, QSize size, qreal dpr) {
+    QPixmap scaled;
+    if (!cover.isNull()) {
+        scaled = cover.scaled(size * dpr, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    } else if (!icon.isNull()) {
+        const int side = std::min(size.width(), size.height());
+        const int step = std::max(1, static_cast<int>(side * dpr * 0.75) / icon.width());
+        scaled = icon.scaled(icon.size() * step, Qt::KeepAspectRatio, Qt::FastTransformation);
+    } else {
+        return {};
+    }
+    QPixmap out(scaled.size());
     out.fill(Qt::transparent);
     QPainter p(&out);
     p.setRenderHint(QPainter::Antialiasing);
     QPainterPath path;
-    path.addRoundedRect(QRectF(0, 0, pixels, pixels), pixels * 0.16, pixels * 0.16);
+    const qreal radius = std::min(scaled.width(), scaled.height()) * 0.06;
+    path.addRoundedRect(QRectF(scaled.rect()), radius, radius);
     p.setClipPath(path);
-    p.drawPixmap(0, 0, icon.scaled(pixels, pixels, Qt::IgnoreAspectRatio, Qt::FastTransformation));
+    p.drawPixmap(0, 0, scaled);
     p.end();
     out.setDevicePixelRatio(dpr);
     return out;
@@ -67,9 +70,18 @@ class GameTile final : public QPushButton {
 public:
     GameTile(const QModelIndex& index_, QWidget* parent) : QPushButton(parent), index(index_) {
         path = index_.data(GameListItemPath::FullPathRole).toString();
-        title = GameTitle(index_);
-        icon = GameIcon(index_);
-        setFixedSize(TileSize, TileSize);
+        title = GameArt::Name(index_);
+        icon = index_.data(GameListItemPath::IconRole).value<QPixmap>();
+        cover = GameArt::Cover(index_);
+        label_font = font();
+        label_font.setPixelSize(LabelSize);
+        label_font.setWeight(QFont::DemiBold);
+        // Tall enough for the whole name
+        const int text_height =
+            QFontMetrics(label_font)
+                .boundingRect(QRect(0, 0, TileWidth - 16, 1000), TextFlags, title)
+                .height();
+        setFixedSize(TileWidth, ImageHeight + 24 + text_height);
         setCheckable(true);
         setAutoExclusive(true);
         setFocusPolicy(Qt::StrongFocus);
@@ -80,21 +92,34 @@ public:
     QPersistentModelIndex index;
     QString path;
     QString title;
+    QPixmap icon;
+    QPixmap cover;
     std::function<void()> launch;
     std::function<void(QPoint)> menu;
 
 protected:
     void paintEvent(QPaintEvent*) override {
+        const qreal dpr = devicePixelRatioF();
+        if (image.isNull() || image.devicePixelRatio() != dpr) {
+            image = GameImage(cover, icon, {TileWidth - 20, ImageHeight - 4}, dpr);
+        }
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        const QRectF frame = QRectF(rect()).adjusted(2, 2, -2, -2);
         if (isChecked()) {
             p.setPen(QPen(QColor(0x16, 0x67, 0xB7), 4));
-            p.drawRoundedRect(QRectF(2, 2, TileSize - 4, TileSize - 4), 22, 22);
+            p.drawRoundedRect(frame, 18, 18);
         } else if (underMouse() || hasFocus()) {
             p.setPen(QPen(QColor(0xA9, 0xB8, 0xC6), 3));
-            p.drawRoundedRect(QRectF(2, 2, TileSize - 4, TileSize - 4), 22, 22);
+            p.drawRoundedRect(frame, 18, 18);
         }
-        p.drawPixmap(8, 8, RoundedIcon(icon, 96, devicePixelRatioF()));
+        const QSizeF size = image.deviceIndependentSize();
+        p.drawPixmap(QPointF((TileWidth - size.width()) / 2, 10 + (ImageHeight - 4 - size.height()) / 2),
+                     image);
+        p.setPen(QColor(0x1E, 0x2A, 0x36));
+        p.setFont(label_font);
+        p.drawText(QRect(8, ImageHeight + 12, TileWidth - 16, height() - ImageHeight - 14), TextFlags,
+                   title);
     }
     void mouseDoubleClickEvent(QMouseEvent*) override {
         launch();
@@ -111,7 +136,10 @@ protected:
     }
 
 private:
-    QPixmap icon;
+    static constexpr int TextFlags =
+        Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap;
+    QFont label_font;
+    QPixmap image;
 };
 
 HomeView::HomeView(QWidget* parent) : QWidget(parent) {
@@ -125,6 +153,10 @@ HomeView::HomeView(QWidget* parent) : QWidget(parent) {
         "#HomeStart { background: white; color: #1E2A36; border: none; border-radius: 26px;"
         "  font-size: 20px; font-weight: 800; min-height: 52px; min-width: 160px; }"
         "#HomeStart:hover { background: #E6ECF2; }"
+        "#HomeEdit { background: transparent; color: white; border: 2px solid white;"
+        "  border-radius: 26px; font-size: 16px; font-weight: 700; min-height: 48px;"
+        "  min-width: 96px; }"
+        "#HomeEdit:hover, #HomeEdit:focus { background: rgba(255, 255, 255, 50); }"
         "#HomeAction { background: #DFE6ED; color: #1E2A36; border: none; border-radius: 22px;"
         "  font-size: 14px; font-weight: 700; min-height: 44px; padding: 0 20px; }"
         "#HomeAction:hover, #HomeAction:focus { background: #CBD7E2; }"
@@ -133,7 +165,7 @@ HomeView::HomeView(QWidget* parent) : QWidget(parent) {
         "#HomeAdd:hover, #HomeAdd:focus { background: #E6ECF2; }"));
 
     auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(24, 24, 24, 16);
+    outer->setContentsMargins(24, 16, 24, 12);
     outer->setSpacing(16);
 
     // Top screen
@@ -143,16 +175,17 @@ HomeView::HomeView(QWidget* parent) : QWidget(parent) {
     hero->setMaximumWidth(1000);
     hero->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     auto* hero_row = new QHBoxLayout(hero);
-    hero_row->setContentsMargins(40, 20, 40, 20);
+    hero_row->setContentsMargins(40, 16, 40, 16);
     hero_row->setSpacing(36);
     hero_icon = new QLabel;
-    hero_icon->setFixedSize(192, 192);
+    hero_icon->setFixedSize(HeroImage);
+    hero_icon->setAlignment(Qt::AlignCenter);
     hero_row->addWidget(hero_icon);
     auto* text = new QVBoxLayout;
     hero_title = new QLabel;
     hero_title->setWordWrap(true);
     hero_title->setTextFormat(Qt::PlainText);
-    hero_title->setStyleSheet(QStringLiteral("font-size: 36px; font-weight: 800;"));
+    hero_title->setStyleSheet(QStringLiteral("font-size: 28px; font-weight: 800;"));
     hero_detail = new QLabel;
     hero_detail->setTextFormat(Qt::PlainText);
     hero_detail->setWordWrap(true);
@@ -163,7 +196,15 @@ HomeView::HomeView(QWidget* parent) : QWidget(parent) {
     text->addWidget(hero_title);
     text->addWidget(hero_detail);
     text->addSpacing(16);
-    text->addWidget(start, 0, Qt::AlignLeft);
+    edit = new QPushButton(tr("Edit"));
+    edit->setObjectName(QStringLiteral("HomeEdit"));
+    edit->setToolTip(tr("Change this game's name and icon"));
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(12);
+    buttons->addWidget(start);
+    buttons->addWidget(edit);
+    buttons->addStretch();
+    text->addLayout(buttons);
     text->addStretch(1);
     hero_row->addLayout(text, 1);
 
@@ -174,7 +215,7 @@ HomeView::HomeView(QWidget* parent) : QWidget(parent) {
     panel->setMaximumWidth(800);
     panel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     auto* panel_box = new QVBoxLayout(panel);
-    panel_box->setContentsMargins(20, 20, 20, 20);
+    panel_box->setContentsMargins(20, 14, 20, 14);
     scroll = new QScrollArea;
     scroll->setObjectName(QStringLiteral("HomeScroll"));
     scroll->setWidgetResizable(true);
@@ -210,12 +251,12 @@ HomeView::HomeView(QWidget* parent) : QWidget(parent) {
         row->addStretch(0);
         outer->addLayout(row, stretch);
     };
-    centered(hero, 5);
-    centered(panel, 6);
+    centered(hero, 4);
+    centered(panel, 7);
 
     add_tile = new QPushButton(QStringLiteral("+"), content);
     add_tile->setObjectName(QStringLiteral("HomeAdd"));
-    add_tile->setFixedSize(TileSize - 8, TileSize - 8);
+    add_tile->setFixedSize(ImageHeight - 20, ImageHeight - 20);
     add_tile->setToolTip(tr("Add a game folder"));
     add_tile->setAccessibleName(tr("Add a game folder"));
     connect(add_tile, &QPushButton::clicked, this, &HomeView::AddDirectory);
@@ -224,11 +265,24 @@ HomeView::HomeView(QWidget* parent) : QWidget(parent) {
             emit Launch(selected);
         }
     });
+    connect(edit, &QPushButton::clicked, this, [this] { EditGame(selected_path); });
     Select({});
 }
 
-void HomeView::Populate(const QStandardItemModel* model) {
-    qDeleteAll(tiles);
+void HomeView::EditGame(const QString& path) {
+    const auto it = std::ranges::find_if(tiles, [&path](auto* t) { return t->path == path; });
+    if (it != tiles.end() && (*it)->index.isValid() && GameArt::Edit((*it)->index, this)) {
+        Populate(model);
+    }
+}
+
+void HomeView::Populate(const QStandardItemModel* new_model) {
+    model = new_model;
+    // A tile's menu may still be open, so don't delete it yet
+    for (GameTile* tile : tiles) {
+        tile->setParent(nullptr);
+        tile->deleteLater();
+    }
     tiles.clear();
     QSet<QString> seen;
     for (int i = 0; i < model->rowCount(); ++i) {
@@ -288,12 +342,16 @@ void HomeView::SetFilter(const QString& text) {
 void HomeView::Select(const QPersistentModelIndex& index) {
     selected = index;
     const bool valid = index.isValid();
-    const QPixmap icon = valid ? GameIcon(index) : QPixmap{};
+    const QPixmap original =
+        valid ? index.data(GameListItemPath::IconRole).value<QPixmap>() : QPixmap{};
+    const QPixmap cover = valid ? GameArt::Cover(index) : QPixmap{};
+    const QPixmap& icon = cover.isNull() ? original : cover;
     hero->setStyleSheet(QStringLiteral("#HomeHero { background: %1; border-radius: 28px; }")
                             .arg(HeroColor(icon).name()));
-    hero_icon->setPixmap(icon.isNull() ? QPixmap{} : RoundedIcon(icon, 192, devicePixelRatioF()));
+    hero_icon->setPixmap(GameImage(cover, original, HeroImage, devicePixelRatioF()));
     hero_icon->setVisible(valid);
     start->setVisible(valid);
+    edit->setVisible(valid);
     if (!valid) {
         hero_title->setText(tr("Add your games"));
         hero_detail->setText(tr("Click + to choose the folder where you keep them."));
@@ -301,14 +359,14 @@ void HomeView::Select(const QPersistentModelIndex& index) {
         return;
     }
     selected_path = index.data(GameListItemPath::FullPathRole).toString();
-    hero_title->setText(GameTitle(index));
+    hero_title->setText(GameArt::Name(index));
     const QString played = index.sibling(index.row(), GameList::COLUMN_PLAY_TIME).data().toString();
     hero_detail->setText(tr("Play time: %1").arg(played));
     hero_detail->setVisible(!played.isEmpty());
 }
 
 void HomeView::Arrange() {
-    columns = std::max(1, (scroll->viewport()->width() + TileGap) / (TileSize + TileGap));
+    columns = std::max(1, (scroll->viewport()->width() + TileGap) / (TileWidth + TileGap));
     while (QLayoutItem* item = grid->takeAt(0)) {
         delete item;
     }
@@ -318,7 +376,7 @@ void HomeView::Arrange() {
                            tile->path.contains(filter, Qt::CaseInsensitive);
         tile->setVisible(match);
         if (match) {
-            grid->addWidget(tile, n / columns, n % columns);
+            grid->addWidget(tile, n / columns, n % columns, Qt::AlignTop);
             ++n;
         }
     }

@@ -24,6 +24,8 @@ public:
 
     void Populate(const QStandardItemModel* model);
     void SetFilter(const QString& text);
+    /// Lets the user edit the name and icon of the game at this path
+    void EditGame(const QString& path);
 
 signals:
     void Launch(const QModelIndex& index);
@@ -45,6 +47,8 @@ private:
     QLabel* hero_title;
     QLabel* hero_detail;
     QPushButton* start;
+    QPushButton* edit;
+    const QStandardItemModel* model = nullptr;
     QScrollArea* scroll;
     QWidget* panel;
     QGridLayout* grid;
