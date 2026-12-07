@@ -23,6 +23,7 @@ class GameListDir;
 class GameListSearchField;
 class GameListTreeView;
 class GMainWindow;
+class HomeView;
 class QFileSystemWatcher;
 class QHBoxLayout;
 class QLabel;
@@ -74,6 +75,8 @@ public:
     void ClearFilter();
     void SetFilterFocus();
     void SetFilterVisible(bool visibility);
+    void SetHomeVisible(bool visible);
+    HomeView* GetHomeView() const;
     void SetDirectoryWatcherEnabled(bool enabled);
     bool IsEmpty() const;
 
@@ -125,6 +128,7 @@ private:
     void DonePopulating(const QStringList& watch_list);
 
     void PopupContextMenu(const QPoint& menu_location);
+    void PopupItemMenu(const QModelIndex& item, const QPoint& global_pos);
     void PopupHeaderContextMenu(const QPoint& menu_location);
     void AddGamePopup(QMenu& context_menu, const QString& path, const QString& name, u64 program_id,
                       u64 extdata_id, Service::FS::MediaType media_type, bool can_insert);
@@ -142,6 +146,7 @@ private:
     GMainWindow* main_window = nullptr;
     QVBoxLayout* layout = nullptr;
     GameListTreeView* tree_view = nullptr;
+    HomeView* home_view = nullptr;
     QStandardItemModel* item_model = nullptr;
     GameListWorker* current_worker = nullptr;
     QFileSystemWatcher* watcher = nullptr;

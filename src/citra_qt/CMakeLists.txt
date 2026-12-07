@@ -174,6 +174,17 @@ add_library(citra_qt STATIC EXCLUDE_FROM_ALL
     qt_image_interface.cpp
     qt_image_interface.h
     setting_qkeys.h
+    two_screens/console_view.cpp
+    two_screens/console_view.h
+    two_screens/control_keys.cpp
+    two_screens/control_keys.h
+    two_screens/home_view.cpp
+    two_screens/home_view.h
+    two_screens/phone_dialog.cpp
+    two_screens/phone_dialog.h
+    two_screens/phone_page.h
+    two_screens/phone_server.cpp
+    two_screens/phone_server.h
     uisettings.cpp
     uisettings.h
     user_data_migration.cpp
@@ -214,6 +225,8 @@ if (APPLE)
     qt_swizzle.mm
     util/metal_util.h
     util/metal_util.mm
+    two_screens/qr_code.h
+    two_screens/qr_code.mm
   )
 endif()
 
@@ -314,7 +327,7 @@ create_target_directory_groups(citra_qt)
 
 target_link_libraries(citra_qt PRIVATE audio_core citra_common citra_core input_common network video_core)
 target_link_libraries(citra_qt PUBLIC Boost::boost Qt6::Widgets)
-target_link_libraries(citra_qt PRIVATE nihstro-headers Qt6::Multimedia Qt6::Concurrent)
+target_link_libraries(citra_qt PRIVATE nihstro-headers Qt6::Multimedia Qt6::Concurrent Qt6::Network)
 target_link_libraries(citra_qt PRIVATE ${PLATFORM_LIBRARIES} Threads::Threads)
 
 if (MINGW)
@@ -341,7 +354,7 @@ if (NOT WIN32)
 endif()
 
 if (APPLE)
-    target_link_libraries(citra_qt PRIVATE Qt6::QDarwinCameraPermissionPlugin)
+    target_link_libraries(citra_qt PRIVATE Qt6::QDarwinCameraPermissionPlugin "-framework CoreImage" "-framework Foundation")
 elseif (UNIX)
     target_link_libraries(citra_qt PUBLIC Qt6::DBus gamemode)
 endif()

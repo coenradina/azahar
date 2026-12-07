@@ -6,6 +6,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 #ifdef __unix__
@@ -24,6 +25,7 @@
 #include "citra_qt/hotkeys.h"
 #include "citra_qt/notification_led.h"
 #include "citra_qt/user_data_migration.h"
+#include "common/settings.h"
 #include "core/core.h"
 #include "core/savestate.h"
 #include "video_core/rasterizer_interface.h"
@@ -34,6 +36,9 @@
 class AboutDialog;
 class QtConfig;
 class ClickableLabel;
+class ConsoleView;
+class PhoneDialog;
+class PhoneServer;
 #ifdef ENABLE_SURFACE_VIEWER
 class DebugWorkQueue;
 #endif
@@ -384,6 +389,19 @@ private:
     GApplicationEventFilter* filter = new GApplicationEventFilter();
     GRenderWindow* render_window;
     GRenderWindow* secondary_window;
+
+    // Two Screens interface
+    void InitializeTwoScreens();
+    void OnConsoleShellTriggered(bool enabled);
+    void ShowControlsDialog();
+    void ShowPhoneDialog();
+    ConsoleView* console_view = nullptr;
+    PhoneServer* phone_server = nullptr;
+    PhoneDialog* phone_dialog = nullptr;
+    QAction* action_two_screens_home = nullptr;
+    QAction* action_console_shell = nullptr;
+    QAction* action_show_controls = nullptr;
+    std::optional<Settings::LayoutOption> layout_before_shell;
 
     GameListPlaceholder* game_list_placeholder;
     LoadingScreen* loading_screen;

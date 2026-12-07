@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <thread>
+#include <QTimer>
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -519,6 +520,36 @@ void GRenderWindow::PollEvents() {
         first_frame = true;
         emit FirstFrameDisplayed();
     }
+    if (streaming && !is_secondary) {
+        CaptureStreamFrame();
+    }
+}
+
+void GRenderWindow::CaptureStreamFrame() {
+    // The renderer calls this on the emulation thread, so it stays alive throughout.
+    const auto now = std::chrono::steady_clock::now();
+    auto& renderer = system.GPU().Renderer();
+    if (now - last_stream_frame < std::chrono::milliseconds(30) || screenshot_waiting ||
+        renderer.IsScreenshotPending()) {
+        return;
+    }
+    last_stream_frame = now;
+
+    constexpr u32 width = Core::kScreenBottomWidth * 2;
+    constexpr u32 height = Core::kScreenBottomHeight * 2;
+    Layout::FramebufferLayout layout{};
+    layout.width = width;
+    layout.height = height;
+    layout.bottom_screen_enabled = true;
+    layout.top_screen = {0, 0, width, height};
+    layout.bottom_screen = {0, 0, width, height};
+
+    auto image = std::make_shared<QImage>(width, height, QImage::Format_RGB32);
+    uchar* bits = image->bits();
+    renderer.RequestScreenshot(
+        bits,
+        [this, image](bool invert_y) { emit StreamFrame(GetMirroredImage(*image, false, invert_y)); },
+        layout);
 }
 
 // On Qt 5.0+, this correctly gets the size of the framebuffer (pixels).
@@ -767,6 +798,18 @@ void GRenderWindow::ReleaseRenderTarget() {
 
 void GRenderWindow::CaptureScreenshot(u32 res_scale, const QString& screenshot_path) {
     auto& renderer = system.GPU().Renderer();
+    if (streaming && renderer.IsScreenshotPending()) {
+        // Hold the stream back and try again once its frame is done
+        screenshot_waiting = true;
+        QTimer::singleShot(20, this, [this, res_scale, screenshot_path] {
+            if (emu_thread && system.IsPoweredOn()) {
+                CaptureScreenshot(res_scale, screenshot_path);
+            } else {
+                screenshot_waiting = false;
+            }
+        });
+        return;
+    }
     if (res_scale == 0) {
         res_scale = renderer.GetResolutionScaleFactor();
     }
@@ -784,6 +827,7 @@ void GRenderWindow::CaptureScreenshot(u32 res_scale, const QString& screenshot_p
             }
         },
         layout);
+    screenshot_waiting = false;
 }
 
 void GRenderWindow::OnMinimalClientAreaChangeRequest(std::pair<u32, u32> minimal_size) {

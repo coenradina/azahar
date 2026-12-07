@@ -74,6 +74,10 @@
 #include "citra_qt/dumping/dumping_dialog.h"
 #endif
 #include "citra_qt/game_list.h"
+#include "citra_qt/two_screens/console_view.h"
+#include "citra_qt/two_screens/home_view.h"
+#include "citra_qt/two_screens/phone_dialog.h"
+#include "citra_qt/two_screens/phone_server.h"
 #include "citra_qt/hotkeys.h"
 #include "citra_qt/loading_screen.h"
 #include "citra_qt/movie/movie_play_dialog.h"
@@ -574,6 +578,94 @@ GMainWindow::~GMainWindow() {
     Network::Shutdown();
 }
 
+void GMainWindow::InitializeTwoScreens() {
+    console_view = new ConsoleView(this);
+    ui->horizontalLayout->addWidget(console_view);
+
+    const auto add_toggle = [this](const QString& text) {
+        auto* action = new QAction(text, this);
+        action->setCheckable(true);
+        ui->menu_View->addAction(action);
+        addAction(action);
+        return action;
+    };
+    ui->menu_View->addSeparator();
+    action_two_screens_home = add_toggle(tr("Two Screens Home"));
+    action_show_controls = add_toggle(tr("Show Controls"));
+    action_console_shell = add_toggle(tr("3DS Look"));
+    auto* phone = ui->menu_View->addAction(tr("iPhone Touch Screen..."));
+
+    connect(action_two_screens_home, &QAction::toggled, game_list, &GameList::SetHomeVisible);
+    connect(action_show_controls, &QAction::toggled, console_view, &ConsoleView::SetShowKeys);
+    connect(action_console_shell, &QAction::toggled, console_view, &ConsoleView::SetShell);
+    connect(action_console_shell, &QAction::triggered, this, &GMainWindow::OnConsoleShellTriggered);
+    connect(phone, &QAction::triggered, this, &GMainWindow::ShowPhoneDialog);
+
+    HomeView* home = game_list->GetHomeView();
+    connect(home, &HomeView::ControlsRequested, this, &GMainWindow::ShowControlsDialog);
+    connect(home, &HomeView::PhoneRequested, this, &GMainWindow::ShowPhoneDialog);
+    connect(home, &HomeView::SettingsRequested, this, &GMainWindow::OnConfigure);
+
+    phone_server = new PhoneServer(this);
+    connect(phone_server, &PhoneServer::StateChanged, this,
+            [this] { render_window->SetStreaming(phone_server->IsConnected()); });
+    connect(phone_server, &PhoneServer::Touched, this,
+            [this](float x, float y) { render_window->TouchPressedAt(x, y); });
+    connect(phone_server, &PhoneServer::TouchReleased, this,
+            [this] { render_window->TouchReleased(); });
+    connect(render_window, &GRenderWindow::StreamFrame, phone_server, &PhoneServer::SendFrame,
+            Qt::QueuedConnection);
+}
+
+void GMainWindow::OnConsoleShellTriggered(bool enabled) {
+    // The 3DS drawing is made for the top-and-bottom layout
+    if (enabled) {
+        layout_before_shell = Settings::values.layout_option.GetValue();
+        Settings::values.layout_option = Settings::LayoutOption::Default;
+    } else if (layout_before_shell) {
+        Settings::values.layout_option = *layout_before_shell;
+        layout_before_shell.reset();
+    }
+    SyncMenuUISettings();
+    system.ApplySettings();
+    UpdateSecondaryWindowVisibility();
+}
+
+void GMainWindow::ShowControlsDialog() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Controls"));
+    auto* box = new QVBoxLayout(&dialog);
+    auto* view = new ConsoleView(&dialog);
+    view->setFixedSize(720, 176);
+    view->SetShowKeys(true);
+    view->show();
+    box->addWidget(view);
+    auto* hint = new QLabel(tr("Left to right: Circle Pad, D-Pad, C-Stick and face buttons. To see "
+                               "this while you play, choose View > Show Controls."));
+    hint->setWordWrap(true);
+    box->addWidget(hint);
+    auto* change = new QPushButton(tr("Change Keys in Settings"));
+    box->addWidget(change);
+    connect(change, &QPushButton::clicked, &dialog, &QDialog::accept);
+    if (dialog.exec() == QDialog::Accepted) {
+        OnConfigure();
+    }
+}
+
+void GMainWindow::ShowPhoneDialog() {
+    if (!phone_server->Start()) {
+        QMessageBox::warning(this, tr("iPhone Touch Screen"),
+                             tr("Azahar couldn't start the connection. Check that this computer is "
+                                "connected to Wi-Fi."));
+        return;
+    }
+    if (!phone_dialog) {
+        phone_dialog = new PhoneDialog(phone_server, this);
+    }
+    phone_dialog->show();
+    phone_dialog->raise();
+}
+
 void GMainWindow::InitializeWidgets() {
     render_window = new GRenderWindow(this, emu_thread.get(), system, false);
     secondary_window = new GRenderWindow(this, emu_thread.get(), system, true);
@@ -590,6 +682,8 @@ void GMainWindow::InitializeWidgets() {
     game_list_placeholder = new GameListPlaceholder(this);
     ui->horizontalLayout->addWidget(game_list_placeholder);
     game_list_placeholder->setVisible(false);
+
+    InitializeTwoScreens();
 
     loading_screen = new LoadingScreen(this);
     loading_screen->hide();
@@ -1063,6 +1157,11 @@ void GMainWindow::RestoreUIState() {
 
     ui->action_Show_Filter_Bar->setChecked(UISettings::values.show_filter_bar.GetValue());
     game_list->SetFilterVisible(ui->action_Show_Filter_Bar->isChecked());
+
+    action_two_screens_home->setChecked(UISettings::values.two_screens_home.GetValue());
+    game_list->SetHomeVisible(action_two_screens_home->isChecked());
+    action_console_shell->setChecked(UISettings::values.console_shell.GetValue());
+    action_show_controls->setChecked(UISettings::values.show_control_keys.GetValue());
 
     ui->action_Show_Status_Bar->setChecked(UISettings::values.show_status_bar.GetValue());
     statusBar()->setVisible(ui->action_Show_Status_Bar->isChecked());
@@ -2914,7 +3013,7 @@ void GMainWindow::ToggleWindowMode() {
     if (ui->action_Single_Window_Mode->isChecked()) {
         // Render in the main window...
         UISettings::values.renderwindow_geometry = render_window->saveGeometry();
-        ui->horizontalLayout->addWidget(render_window);
+        console_view->Attach(render_window);
         render_window->setFocusPolicy(Qt::StrongFocus);
         if (emulation_running) {
             render_window->setVisible(true);
@@ -2924,7 +3023,7 @@ void GMainWindow::ToggleWindowMode() {
 
     } else {
         // Render in a separate window...
-        ui->horizontalLayout->removeWidget(render_window);
+        console_view->Detach(render_window);
         render_window->setParent(nullptr);
         if (emulation_running) {
             render_window->setVisible(true);
@@ -4334,6 +4433,10 @@ void GMainWindow::closeEvent(QCloseEvent* event) {
         return;
     }
 
+    phone_server->Stop();
+    if (phone_dialog) {
+        phone_dialog->close();
+    }
     UpdateUISettings();
     game_list->SaveInterfaceLayout();
     hotkey_registry.SaveHotkeys();
@@ -4680,6 +4783,9 @@ void GMainWindow::UpdateUISettings() {
     UISettings::values.display_titlebar = ui->action_Display_Dock_Widget_Headers->isChecked();
     UISettings::values.show_filter_bar = ui->action_Show_Filter_Bar->isChecked();
     UISettings::values.show_status_bar = ui->action_Show_Status_Bar->isChecked();
+    UISettings::values.two_screens_home = action_two_screens_home->isChecked();
+    UISettings::values.console_shell = action_console_shell->isChecked();
+    UISettings::values.show_control_keys = action_show_controls->isChecked();
     UISettings::values.first_start = false;
 }
 

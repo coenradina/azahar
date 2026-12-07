@@ -199,6 +199,13 @@ public:
      */
     bool TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y);
 
+    /**
+     * Signal a touch at a position on the bottom screen, whatever the window layout
+     * @param x Horizontal position from 0 to 1
+     * @param y Vertical position from 0 to 1
+     */
+    void TouchPressedAt(float x, float y);
+
     /// Signal that a touch released event has occurred (e.g. mouse click released)
     void TouchReleased();
 

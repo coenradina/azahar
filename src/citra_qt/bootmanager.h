@@ -5,9 +5,11 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <QImage>
 #include <QThread>
 #include <QWidget>
 #include "core/core.h"
@@ -161,6 +163,11 @@ public:
     /// Destroy the previous run's child_widget which should also destroy the child_window
     void ReleaseRenderTarget();
 
+    /// Starts or stops emitting StreamFrame with copies of the bottom screen
+    void SetStreaming(bool enabled) {
+        streaming = enabled;
+    }
+
     void CaptureScreenshot(u32 res_scale, const QString& screenshot_path);
 
     std::pair<u32, u32> ScaleTouch(const QPointF pos) const;
@@ -180,10 +187,15 @@ signals:
      */
     void FirstFrameDisplayed();
 
+    /// Emitted from the emulation thread with the bottom screen's picture
+    void StreamFrame(const QImage& image);
+
     /// Emitted on mouse activity. Used to signal that the mouse should be shown if it's hidden
     void MouseActivity();
 
 private:
+    void CaptureStreamFrame();
+
     void TouchBeginEvent(const QTouchEvent* event);
     void TouchUpdateEvent(const QTouchEvent* event);
     void TouchEndEvent();
@@ -215,6 +227,9 @@ private:
     QImage screenshot_image;
     QByteArray geometry;
     bool first_frame = false;
+    std::atomic_bool streaming{false};
+    std::atomic_bool screenshot_waiting{false};
+    std::chrono::steady_clock::time_point last_stream_frame{};
     bool has_focus = false;
 
 protected:

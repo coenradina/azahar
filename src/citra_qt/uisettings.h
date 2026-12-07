@@ -83,6 +83,9 @@ struct Values {
     Settings::Setting<bool> display_titlebar{true, Settings::Keys::displayTitleBars};
     Settings::Setting<bool> show_filter_bar{true, Settings::Keys::showFilterBar};
     Settings::Setting<bool> show_status_bar{true, Settings::Keys::showStatusBar};
+    Settings::Setting<bool> two_screens_home{true, Settings::Keys::twoScreensHome};
+    Settings::Setting<bool> console_shell{false, Settings::Keys::consoleShell};
+    Settings::Setting<bool> show_control_keys{false, Settings::Keys::showControlKeys};
     Settings::Setting<bool> show_advanced_frametime_info{
         false, Settings::Keys::show_advanced_frametime_info};
 

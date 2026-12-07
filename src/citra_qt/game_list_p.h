@@ -161,6 +161,7 @@ public:
     static constexpr int LongTitleRole = SortRole + 5;
     static constexpr int MediaTypeRole = SortRole + 6;
     static constexpr int CanInsertRole = SortRole + 7;
+    static constexpr int IconRole = SortRole + 8; ///< Large icon, whatever the list icon size
 
     GameListItemPath() = default;
     GameListItemPath(const QString& game_path, std::span<const u8> smdh_data, u64 program_id,
@@ -184,6 +185,7 @@ public:
 
         if (!Loader::IsValidSMDH(smdh_data)) {
             // SMDH is not valid, set a default icon
+            setData(GetDefaultIcon(true), IconRole);
             if (UISettings::values.game_list_icon_size.GetValue() !=
                 UISettings::GameListIconSize::NoIcon)
                 setData(GetDefaultIcon(large), Qt::DecorationRole);
@@ -197,6 +199,7 @@ public:
         std::memcpy(&smdh, smdh_data.data(), sizeof(Loader::SMDH));
 
         // Get icon from SMDH
+        setData(GetQPixmapFromSMDH(smdh, true), IconRole);
         if (UISettings::values.game_list_icon_size.GetValue() !=
             UISettings::GameListIconSize::NoIcon) {
             setData(GetQPixmapFromSMDH(smdh, large), Qt::DecorationRole);

@@ -34,6 +34,7 @@
 #include "citra_qt/game_list.h"
 #include "citra_qt/game_list_p.h"
 #include "citra_qt/game_list_worker.h"
+#include "citra_qt/two_screens/home_view.h"
 #include "citra_qt/uisettings.h"
 #include "common/common_paths.h"
 #include "common/file_util.h"
@@ -265,6 +266,7 @@ void GameList::OnItemExpanded(const QModelIndex& item) {
 
 // Event in order to filter the gamelist after editing the searchfield
 void GameList::OnTextChanged(const QString& new_text) {
+    home_view->SetFilter(new_text);
     const int folder_count = tree_view->model()->rowCount();
     QString edit_filter_text = new_text.toLower();
     QStandardItem* folder;
@@ -451,6 +453,12 @@ GameList::GameList(PlayTime::PlayTimeManager& play_time_manager_, GMainWindow* p
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
+    home_view = new HomeView(this);
+    connect(home_view, &HomeView::Launch, this, &GameList::ValidateEntry);
+    connect(home_view, &HomeView::ContextMenu, this, &GameList::PopupItemMenu);
+    connect(home_view, &HomeView::AddDirectory, this, &GameList::AddDirectory);
+
+    layout->addWidget(home_view, 1);
     layout->addWidget(tree_view);
     layout->addWidget(search_field);
     setLayout(layout);
@@ -468,6 +476,15 @@ void GameList::SetFilterFocus() {
 
 void GameList::SetFilterVisible(bool visibility) {
     search_field->setVisible(visibility);
+}
+
+void GameList::SetHomeVisible(bool visible) {
+    home_view->setVisible(visible);
+    tree_view->setVisible(!visible);
+}
+
+HomeView* GameList::GetHomeView() const {
+    return home_view;
 }
 
 void GameList::SetDirectoryWatcherEnabled(bool enabled) {
@@ -582,6 +599,8 @@ void GameList::DonePopulating(const QStringList& watch_list) {
     }
     tree_view->header()->setStretchLastSection(true);
 
+    home_view->Populate(item_model);
+
     emit PopulatingCompleted();
 }
 
@@ -596,10 +615,14 @@ static void ExecContextMenu(QMenu& menu, const QPoint& global_pos) {
 }
 
 void GameList::PopupContextMenu(const QPoint& menu_location) {
-    QModelIndex item = tree_view->indexAt(menu_location);
+    const QModelIndex item = tree_view->indexAt(menu_location);
     if (!item.isValid())
         return;
 
+    PopupItemMenu(item, tree_view->viewport()->mapToGlobal(menu_location));
+}
+
+void GameList::PopupItemMenu(const QModelIndex& item, const QPoint& global_pos) {
     const auto selected = item.sibling(item.row(), 0);
     QMenu context_menu;
     switch (selected.data(GameListItem::TypeRole).value<GameListItemType>()) {
@@ -627,7 +650,7 @@ void GameList::PopupContextMenu(const QPoint& menu_location) {
         break;
     }
 
-    ExecContextMenu(context_menu, tree_view->viewport()->mapToGlobal(menu_location));
+    ExecContextMenu(context_menu, global_pos);
 }
 
 void GameList::PopupHeaderContextMenu(const QPoint& menu_location) {
