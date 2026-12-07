@@ -613,6 +613,8 @@ void GMainWindow::InitializeTwoScreens() {
             [this](float x, float y) { render_window->TouchPressedAt(x, y); });
     connect(phone_server, &PhoneServer::TouchReleased, this,
             [this] { render_window->TouchReleased(); });
+    connect(phone_server, &PhoneServer::CirclePadMoved, this,
+            [this](float x, float y) { render_window->SetRemoteCirclePad(x, y); });
     connect(render_window, &GRenderWindow::StreamFrame, phone_server, &PhoneServer::SendFrame,
             Qt::QueuedConnection);
 }

@@ -35,6 +35,8 @@ signals:
     void StateChanged();
     void Touched(float x, float y);
     void TouchReleased();
+    /// Circle Pad position, each axis from -1 to 1 with up and right positive
+    void CirclePadMoved(float x, float y);
 
 private:
     void OnNewConnection();

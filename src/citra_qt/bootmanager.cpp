@@ -3,6 +3,7 @@
 // Refer to the LICENSE.txt file included.
 
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <QTimer>
 #include <QApplication>
@@ -22,6 +23,7 @@
 #include "core/3ds.h"
 #include "core/core.h"
 #include "core/frontend/framebuffer_layout.h"
+#include "core/hle/service/hid/hid.h"
 #include "core/loader/loader.h"
 #include "core/perf_stats.h"
 #include "input_common/keyboard.h"
@@ -520,9 +522,38 @@ void GRenderWindow::PollEvents() {
         first_frame = true;
         emit FirstFrameDisplayed();
     }
+    if (!is_secondary) {
+        ApplyRemoteCirclePad();
+    }
     if (streaming && !is_secondary) {
         CaptureStreamFrame();
     }
+}
+
+void GRenderWindow::SetRemoteCirclePad(float x, float y) {
+    constexpr float max_position = 0x9A;
+    const auto pack = [](float value) {
+        return static_cast<u32>(static_cast<u16>(static_cast<s16>(std::lround(value * max_position))));
+    };
+    remote_circle_pad = pack(x) | (pack(y) << 16);
+}
+
+void GRenderWindow::ApplyRemoteCirclePad() {
+    // Runs on the emulation thread, where the HID module can't be replaced underneath it.
+    const u32 position = remote_circle_pad;
+    if (position == applied_circle_pad) {
+        return;
+    }
+    const auto hid = Service::HID::GetModule(system);
+    if (!hid) {
+        return;
+    }
+    auto input = hid->GetInputOverride();
+    input.circle_pad_set = position != 0;
+    input.circle_pad_x = static_cast<s16>(position & 0xFFFF);
+    input.circle_pad_y = static_cast<s16>(position >> 16);
+    hid->SetInputOverride(input);
+    applied_circle_pad = position;
 }
 
 void GRenderWindow::CaptureStreamFrame() {
@@ -731,6 +762,7 @@ bool GRenderWindow::InitRenderTarget() {
     }
 
     first_frame = false;
+    applied_circle_pad = 0; // A new game starts with a new HID module
 
     const auto graphics_api = Settings::GetWorkingGraphicsAPI();
     switch (graphics_api) {

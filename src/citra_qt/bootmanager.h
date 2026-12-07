@@ -168,6 +168,9 @@ public:
         streaming = enabled;
     }
 
+    /// Moves the Circle Pad from a connected phone, or hands it back when both axes are 0
+    void SetRemoteCirclePad(float x, float y);
+
     void CaptureScreenshot(u32 res_scale, const QString& screenshot_path);
 
     std::pair<u32, u32> ScaleTouch(const QPointF pos) const;
@@ -195,6 +198,7 @@ signals:
 
 private:
     void CaptureStreamFrame();
+    void ApplyRemoteCirclePad();
 
     void TouchBeginEvent(const QTouchEvent* event);
     void TouchUpdateEvent(const QTouchEvent* event);
@@ -228,6 +232,9 @@ private:
     QByteArray geometry;
     bool first_frame = false;
     std::atomic_bool streaming{false};
+    /// Packed x and y positions, so that both always change together
+    std::atomic<u32> remote_circle_pad{0};
+    u32 applied_circle_pad = 0;
     std::atomic_bool screenshot_waiting{false};
     std::chrono::steady_clock::time_point last_stream_frame{};
     bool has_focus = false;

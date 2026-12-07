@@ -266,6 +266,13 @@ void PhoneServer::HandleMessage(const QByteArray& message) {
         if (ok_x && ok_y && std::isfinite(x) && std::isfinite(y)) {
             emit Touched(std::clamp(x, 0.0f, 0.999f), std::clamp(y, 0.0f, 0.999f));
         }
+    } else if (parts[0] == "a" && parts.size() == 3) {
+        bool ok_x = false, ok_y = false;
+        const float x = parts[1].toFloat(&ok_x);
+        const float y = parts[2].toFloat(&ok_y);
+        if (ok_x && ok_y && std::isfinite(x) && std::isfinite(y)) {
+            emit CirclePadMoved(std::clamp(x, -1.0f, 1.0f), std::clamp(y, -1.0f, 1.0f));
+        }
     } else if (parts[0] == "r") {
         emit TouchReleased();
     } else if (parts[0] == "k" && parts.size() == 3) {
@@ -325,4 +332,5 @@ void PhoneServer::ReleaseInputs() {
     }
     held.clear();
     emit TouchReleased();
+    emit CirclePadMoved(0.0f, 0.0f);
 }
