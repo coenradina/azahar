@@ -140,6 +140,9 @@ RendererVulkan::~RendererVulkan() {
     scheduler.Finish();
     main_present_window.WaitPresent();
     device.waitIdle();
+    for (auto& slot : stream_slots) {
+        DestroyStreamSlot(slot);
+    }
 
     device.destroyShaderModule(present_vertex_shader);
     for (u32 i = 0; i < PRESENT_PIPELINES; i++) {
@@ -1147,6 +1150,7 @@ void RendererVulkan::SwapBuffers() {
     PrepareRendertarget();
     RenderScreenshot();
     isSecondaryWindow = false;
+    UpdateStream();
     RenderToWindow(main_present_window, layout, false);
 #ifndef ANDROID
     if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
@@ -1493,6 +1497,121 @@ bool RendererVulkan::TryRenderScreenshotWithHostMemory() {
     device.destroyImageView(frame.image_view);
 
     return true;
+}
+
+bool RendererVulkan::RequestStreamFrame(const Layout::FramebufferLayout& layout,
+                                        StreamCallback callback) {
+    if (!stream_request) {
+        stream_layout = layout;
+        stream_request = std::move(callback);
+    }
+    return true;
+}
+
+void RendererVulkan::DeliverStreamFrame(StreamSlot& slot) {
+    vmaInvalidateAllocation(instance.GetAllocator(), slot.allocation, 0, VK_WHOLE_SIZE);
+    slot.tick = 0;
+    const auto callback = std::exchange(slot.callback, nullptr);
+    callback(slot.pixels, main_present_window.GetSurfaceFormat() == vk::Format::eR8G8B8A8Unorm);
+}
+
+void RendererVulkan::UpdateStream() {
+    // Deliver finished copies, oldest first, without waiting for the others
+    for (std::size_t i = 0; i < stream_slots.size(); ++i) {
+        auto& slot = stream_slots[(next_stream_slot + i) % stream_slots.size()];
+        if (slot.tick == 0) {
+            continue;
+        }
+        if (!scheduler.IsFree(slot.tick)) {
+            break;
+        }
+        DeliverStreamFrame(slot);
+    }
+
+    auto& slot = stream_slots[next_stream_slot];
+    if (!stream_request || slot.tick != 0) {
+        return;
+    }
+    slot.callback = std::exchange(stream_request, nullptr);
+
+    const u32 width = stream_layout.width;
+    const u32 height = stream_layout.height;
+    if (slot.frame.width != width || slot.frame.height != height) {
+        // Nothing is underway in this slot, so its old resources are free
+        DestroyStreamSlot(slot);
+        const VkBufferCreateInfo buffer_info = vk::BufferCreateInfo{
+            .size = width * height * 4ull,
+            .usage = vk::BufferUsageFlagBits::eTransferDst,
+        };
+        const VmaAllocationCreateInfo alloc_create_info = {
+            .flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT,
+            .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+        };
+        VkBuffer buffer{};
+        VmaAllocationInfo alloc_info{};
+        if (vmaCreateBuffer(instance.GetAllocator(), &buffer_info, &alloc_create_info, &buffer,
+                            &slot.allocation, &alloc_info) != VK_SUCCESS) {
+            LOG_ERROR(Render_Vulkan, "Failed to allocate the stream buffer");
+            slot.callback = nullptr;
+            return;
+        }
+        slot.buffer = vk::Buffer{buffer};
+        slot.pixels = static_cast<const u8*>(alloc_info.pMappedData);
+        main_present_window.RecreateFrame(&slot.frame, width, height);
+    }
+
+    DrawScreens(&slot.frame, stream_layout, false);
+    scheduler.Record([width, height, image = slot.frame.image,
+                      buffer = slot.buffer](vk::CommandBuffer cmdbuf) {
+        const vk::ImageMemoryBarrier read_barrier = {
+            .srcAccessMask = vk::AccessFlagBits::eMemoryWrite,
+            .dstAccessMask = vk::AccessFlagBits::eTransferRead,
+            .oldLayout = vk::ImageLayout::eTransferSrcOptimal,
+            .newLayout = vk::ImageLayout::eTransferSrcOptimal,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image,
+            .subresourceRange{
+                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .baseMipLevel = 0,
+                .levelCount = 1,
+                .baseArrayLayer = 0,
+                .layerCount = 1,
+            },
+        };
+        static constexpr vk::MemoryBarrier host_barrier = {
+            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .dstAccessMask = vk::AccessFlagBits::eHostRead,
+        };
+        const vk::BufferImageCopy image_copy = {
+            .imageSubresource =
+                {
+                    .aspectMask = vk::ImageAspectFlagBits::eColor,
+                    .layerCount = 1,
+                },
+            .imageExtent = {width, height, 1},
+        };
+        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+                               vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, read_barrier);
+        cmdbuf.copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, buffer, image_copy);
+        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                               vk::PipelineStageFlagBits::eHost, {}, host_barrier, {}, {});
+    });
+    // Goes to the GPU along with the rest of this frame
+    slot.tick = scheduler.CurrentTick();
+    next_stream_slot = (next_stream_slot + 1) % stream_slots.size();
+}
+
+void RendererVulkan::DestroyStreamSlot(StreamSlot& slot) {
+    const vk::Device device = instance.GetDevice();
+    device.destroyFramebuffer(slot.frame.framebuffer);
+    device.destroyImageView(slot.frame.image_view);
+    vmaDestroyImage(instance.GetAllocator(), slot.frame.image, slot.frame.allocation);
+    vmaDestroyBuffer(instance.GetAllocator(), slot.buffer, slot.allocation);
+    slot.frame = {};
+    slot.buffer = nullptr;
+    slot.allocation = nullptr;
+    slot.pixels = nullptr;
 }
 
 void RendererVulkan::NotifySurfaceChanged(bool is_second_window) {

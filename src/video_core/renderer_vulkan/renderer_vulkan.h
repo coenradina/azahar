@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <array>
 #include "common/common_types.h"
 #include "common/math_util.h"
 #include "video_core/renderer_base.h"
@@ -80,10 +81,23 @@ public:
 
     void NotifySurfaceChanged(bool second) override;
 
+    bool RequestStreamFrame(const Layout::FramebufferLayout& layout,
+                            StreamCallback callback) override;
+
     void SwapBuffers() override;
     void TryPresent(int timeout_ms, bool is_secondary) override {}
 
 private:
+    /// Image and readback buffer that are reused for streamed frames
+    struct StreamSlot {
+        Frame frame{};
+        vk::Buffer buffer{};
+        VmaAllocation allocation{};
+        const u8* pixels{};
+        u64 tick{}; ///< Tick of the copy underway, or 0
+        StreamCallback callback;
+    };
+
     void ReloadPipeline(Settings::StereoRenderOption render_3d);
     void CompileShaders();
     void BuildLayouts();
@@ -96,6 +110,9 @@ private:
     void RenderScreenshot();
     void RenderScreenshotWithStagingCopy();
     bool TryRenderScreenshotWithHostMemory();
+    void UpdateStream();
+    void DestroyStreamSlot(StreamSlot& slot);
+    void DeliverStreamFrame(StreamSlot& slot);
     void PrepareDraw(Frame* frame, const Layout::FramebufferLayout& layout);
     void RenderToWindow(PresentWindow& window, const Layout::FramebufferLayout& layout,
                         bool flipped);
@@ -155,6 +172,12 @@ private:
     bool secondaryWindowEnabled;
     bool screenRendered;
     u64 previous_game_frame_tick{};
+
+    /// Copies take a few frames to finish, so several can be underway. Used in turn.
+    std::array<StreamSlot, 3> stream_slots;
+    std::size_t next_stream_slot = 0;
+    Layout::FramebufferLayout stream_layout{};
+    StreamCallback stream_request;
 };
 
 } // namespace Vulkan

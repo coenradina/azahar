@@ -560,7 +560,9 @@ void GRenderWindow::CaptureStreamFrame() {
     // The renderer calls this on the emulation thread, so it stays alive throughout.
     const auto now = std::chrono::steady_clock::now();
     auto& renderer = system.GPU().Renderer();
-    if (now - last_stream_frame < std::chrono::milliseconds(30) || screenshot_waiting ||
+    // Look less often once the picture has been still for about a second
+    const auto interval = std::chrono::milliseconds(unchanged_frames > 30 ? 60 : 30);
+    if (now - last_stream_frame < interval || screenshot_waiting ||
         renderer.IsScreenshotPending()) {
         return;
     }
@@ -575,12 +577,28 @@ void GRenderWindow::CaptureStreamFrame() {
     layout.top_screen = {0, 0, width, height};
     layout.bottom_screen = {0, 0, width, height};
 
+    if (renderer.RequestStreamFrame(layout, [this](const u8* pixels, bool is_rgba) {
+            SendStreamFrame(QImage(pixels, width, height,
+                                   is_rgba ? QImage::Format_RGBX8888 : QImage::Format_RGB32));
+        })) {
+        return;
+    }
     auto image = std::make_shared<QImage>(width, height, QImage::Format_RGB32);
     uchar* bits = image->bits();
     renderer.RequestScreenshot(
         bits,
-        [this, image](bool invert_y) { emit StreamFrame(GetMirroredImage(*image, false, invert_y)); },
+        [this, image](bool invert_y) { SendStreamFrame(GetMirroredImage(*image, false, invert_y)); },
         layout);
+}
+
+void GRenderWindow::SendStreamFrame(const QImage& image) {
+    if (!stream_restarted.exchange(false) && image == stream_image) {
+        ++unchanged_frames;
+        return;
+    }
+    unchanged_frames = 0;
+    stream_image = image.copy(); // The pixels belong to the renderer
+    emit StreamFrame(stream_image);
 }
 
 // On Qt 5.0+, this correctly gets the size of the framebuffer (pixels).

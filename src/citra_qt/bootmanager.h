@@ -165,6 +165,7 @@ public:
 
     /// Starts or stops emitting StreamFrame with copies of the bottom screen
     void SetStreaming(bool enabled) {
+        stream_restarted = true; // A phone that just connected needs a picture
         streaming = enabled;
     }
 
@@ -198,6 +199,7 @@ signals:
 
 private:
     void CaptureStreamFrame();
+    void SendStreamFrame(const QImage& image);
     void ApplyRemoteCirclePad();
 
     void TouchBeginEvent(const QTouchEvent* event);
@@ -232,6 +234,10 @@ private:
     QByteArray geometry;
     bool first_frame = false;
     std::atomic_bool streaming{false};
+    std::atomic_bool stream_restarted{false};
+    /// Last streamed picture, and how many captures in a row matched it
+    QImage stream_image;
+    int unchanged_frames = 0;
     /// Packed x and y positions, so that both always change together
     std::atomic<u32> remote_circle_pad{0};
     u32 applied_circle_pad = 0;

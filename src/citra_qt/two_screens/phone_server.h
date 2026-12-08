@@ -6,12 +6,12 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QImage>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
 #include <QString>
 
-class QImage;
 class QTcpServer;
 class QTcpSocket;
 
@@ -49,6 +49,7 @@ private:
 
     QTcpServer* server;
     QPointer<QTcpSocket> client;
+    QImage waiting_frame; ///< Newest picture, held until Wi-Fi catches up
     QHash<QTcpSocket*, QByteArray> buffers;
     QSet<int> held;
     QString token;

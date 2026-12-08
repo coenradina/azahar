@@ -63,11 +63,11 @@ body{display:block;padding:0}
 <div id="view" class="row"><button id="fillb">Stretch</button><button id="hideb">Hide</button></div></div>
 <script>
 const $=i=>document.getElementById(i),c=document.querySelector('canvas'),x=c.getContext('2d'),msg=$('msg'),stick=$('stick'),knob=$('knob'),root=document.documentElement;
-let ws,busy=false,finger=null,thumb=null,last='';
+let ws,busy=false,next=null,finger=null,thumb=null,last='';
 const send=s=>{if(ws&&ws.readyState===1)ws.send(s)};
 function connect(){ws=new WebSocket('ws://'+location.host+location.pathname+'/ws');ws.binaryType='blob';
 ws.onopen=()=>msg.textContent='Connected. Start a game on your Mac.';
-ws.onmessage=async e=>{if(busy)return;busy=true;try{const b=await createImageBitmap(e.data);x.drawImage(b,0,0,640,480);b.close();msg.textContent=''}catch(_){}busy=false};
+ws.onmessage=async e=>{next=e.data;if(busy)return;busy=true;while(next){const d=next;next=null;try{const b=await createImageBitmap(d);x.drawImage(b,0,0,640,480);b.close();msg.textContent=''}catch(_){}}busy=false};
 ws.onclose=()=>{msg.textContent='Disconnected. Trying again...';setTimeout(connect,1500)}}
 connect();
 function touch(e){const r=c.getBoundingClientRect();send('t '+((e.clientX-r.left)/r.width).toFixed(4)+' '+((e.clientY-r.top)/r.height).toFixed(4))}

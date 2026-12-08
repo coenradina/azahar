@@ -150,6 +150,11 @@ void PhoneServer::OnNewConnection() {
         buffers.insert(socket, {});
         socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
         connect(socket, &QTcpSocket::readyRead, this, [this, socket] { OnReadyRead(socket); });
+        connect(socket, &QTcpSocket::bytesWritten, this, [this, socket] {
+            if (client == socket && !waiting_frame.isNull()) {
+                SendFrame(QImage(waiting_frame));
+            }
+        });
         connect(socket, &QTcpSocket::disconnected, this, [this, socket] {
             buffers.remove(socket);
             if (client == socket) {
@@ -228,6 +233,7 @@ void PhoneServer::HandleRequest(QTcpSocket* socket, const QByteArray& head) {
         old->abort();
     }
     client = socket;
+    waiting_frame = {};
     emit StateChanged();
 }
 
@@ -307,10 +313,15 @@ void PhoneServer::HandleMessage(const QByteArray& message) {
 }
 
 void PhoneServer::SendFrame(const QImage& image) {
-    // Skip frames when Wi-Fi falls behind so the picture never lags
-    if (!client || client->bytesToWrite() > MaxQueued) {
+    if (!client) {
         return;
     }
+    // Keep only the newest picture when Wi-Fi falls behind, so it never lags
+    if (client->bytesToWrite() > MaxQueued) {
+        waiting_frame = image;
+        return;
+    }
+    waiting_frame = {};
     QByteArray jpeg;
     QBuffer buffer(&jpeg);
     buffer.open(QIODevice::WriteOnly);

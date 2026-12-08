@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <functional>
 #include "common/common_types.h"
 #include "core/frontend/framebuffer_layout.h"
 #include "video_core/rasterizer_interface.h"
@@ -106,6 +107,17 @@ public:
     /// Request a screenshot of the next frame
     void RequestScreenshot(void* data, std::function<void(bool)> callback,
                            const Layout::FramebufferLayout& layout);
+
+    /// Receives 32-bit pixels, in RGBA byte order if is_rgba and BGRA otherwise
+    using StreamCallback = std::function<void(const u8* pixels, bool is_rgba)>;
+
+    /// Copies an upcoming frame without making the emulation wait for the GPU. The callback runs on
+    /// the emulation thread a few frames later. Does nothing while a copy is already underway.
+    /// Returns false if the renderer does not support this.
+    virtual bool RequestStreamFrame(const Layout::FramebufferLayout& layout,
+                                    StreamCallback callback) {
+        return false;
+    }
 
 protected:
     /// Waits until the GPU is at most one game frame behind the emulation.
