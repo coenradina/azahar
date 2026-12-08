@@ -8,6 +8,8 @@
 #include <QCryptographicHash>
 #include <QHostAddress>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkInterface>
 #include <QRandomGenerator>
 #include <QTcpServer>
@@ -72,6 +74,19 @@ bool IsValidControl(int id) {
             id != Settings::NativeButton::Power) ||
            (id >= ControlKeys::CirclePad && id < ControlKeys::CirclePad + 4) ||
            (id >= ControlKeys::CStick && id < ControlKeys::CStick + 4);
+}
+
+/// Fills in the keyboard key of each control, so the page can show it.
+QByteArray BuildPage() {
+    QJsonObject keys;
+    for (int id = 0; id < ControlKeys::CStick + 4; ++id) {
+        if (IsValidControl(id) && ControlKeys::KeyCode(id) != 0) {
+            keys.insert(QString::number(id), ControlKeys::KeyName(id));
+        }
+    }
+    QByteArray json = QJsonDocument(keys).toJson(QJsonDocument::Compact);
+    json.replace('<', "\\u003c"); // The keys sit inside a script tag
+    return QByteArray(PhonePage).replace("/*KEYS*/{}", json);
 }
 } // namespace
 
@@ -190,7 +205,7 @@ void PhoneServer::HandleRequest(QTcpSocket* socket, const QByteArray& head) {
         socket->disconnectFromHost();
     };
     if (parts[0] == "GET" && path == base) {
-        reply("200 OK", PhonePage);
+        reply("200 OK", BuildPage());
         return;
     }
     const QByteArray key = Header(head, "sec-websocket-key");

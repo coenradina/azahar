@@ -85,7 +85,7 @@ struct Values {
     Settings::Setting<bool> show_status_bar{true, Settings::Keys::showStatusBar};
     Settings::Setting<bool> two_screens_home{true, Settings::Keys::twoScreensHome};
     Settings::Setting<bool> console_shell{false, Settings::Keys::consoleShell};
-    Settings::Setting<bool> show_control_keys{false, Settings::Keys::showControlKeys};
+    Settings::Setting<bool> show_control_keys{true, Settings::Keys::showControlKeys};
     Settings::Setting<bool> show_advanced_frametime_info{
         false, Settings::Keys::show_advanced_frametime_info};
 

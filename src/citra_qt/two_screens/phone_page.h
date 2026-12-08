@@ -32,6 +32,10 @@ button.on{background:rgba(255,209,102,.75);color:#1E2A36;text-shadow:none}
 #knob{position:absolute;left:27%;top:27%;width:46%;height:46%;border-radius:50%;background:rgba(255,255,255,.5);border:1.5px solid rgba(255,255,255,.7);pointer-events:none}
 #stick.on #knob{background:rgba(255,209,102,.85)}
 #x button{font-size:12px;min-width:52px;height:38px}
+button{line-height:1.05}
+[data-key]::after{content:attr(data-key);display:block;margin:2px auto 0;font-size:11px;color:#FFD166}
+.on[data-key]::after{color:inherit}
+#stick i{position:absolute;font:700 12px ui-rounded,system-ui;color:#FFD166;pointer-events:none;transform:translate(-50%,-50%)}
 #view button{background:rgba(0,0,0,.35)}
 .bare #l,.bare #r,.bare #stick,.bare #d,.bare #f,.bare #main{display:none}
 @media(orientation:landscape){
@@ -46,7 +50,7 @@ body{display:block;padding:0}
 #f{right:var(--sr);bottom:var(--sb)}
 #x{right:var(--sr);top:calc(var(--st) + 46px);gap:5px}
 #l button,#r button{height:40px}
-#x button{height:32px;min-width:48px;font-size:11px}}
+#x button{height:34px;min-width:48px;font-size:11px}}
 @media(orientation:portrait){#fillb{display:none}}
 </style></head><body>
 <div id="screen"><canvas width="640" height="480"></canvas><div id="msg">Connecting...</div></div>
@@ -83,6 +87,9 @@ const keys=[...document.querySelectorAll('[data-k]')];
 function liftKey(b){if(b.classList.contains('on')){b.classList.remove('on');send('k '+b.dataset.k+' 0')}}
 for(const b of keys){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('on');send('k '+b.dataset.k+' 1')};
 b.onpointerup=b.onpointercancel=()=>liftKey(b)}
+const KEYS=/*KEYS*/{};
+for(const b of keys)if(KEYS[b.dataset.k])b.dataset.key=KEYS[b.dataset.k];
+[[50,9],[50,91],[9,50],[91,50]].forEach(([l,t],n)=>{const k=KEYS[100+n];if(!k)return;const i=document.createElement('i');i.textContent=k;i.style.left=l+'%';i.style.top=t+'%';stick.append(i)});
 function liftAll(){liftTouch();liftStick();keys.forEach(liftKey)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)liftAll()});
 function toggle(b,name,off,on,start){const show=()=>b.textContent=root.classList.contains(name)?on:off;
